@@ -1,0 +1,9 @@
+/dist/
+/.env
+/.env.*
+/.openai/hosting.json
+/*.secret
+*.dpapi
+/release/
+/desktop/GongbiVault.exe
+/node_modules/

@@ -1,0 +1,20 @@
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const root=new URL('./',import.meta.url);
+const assets={};
+for(const [name,type] of Object.entries({'index.html':'text/html; charset=utf-8','style.css':'text/css; charset=utf-8','app.mjs':'text/javascript; charset=utf-8','api.mjs':'text/javascript; charset=utf-8','core.mjs':'text/javascript; charset=utf-8','demo.mjs':'text/javascript; charset=utf-8','mark.svg':'image/svg+xml'}))assets['/'+name]=[type,await readFile(new URL('web/'+name,root),'utf8')];
+assets['/']=assets['/index.html'];
+const provider=(await readFile(new URL('server/provider.mjs',root),'utf8')).replace(/^export /gm,'');
+const entry=await readFile(new URL('server/worker.mjs',root),'utf8');
+const build=`const ASSETS=Object.freeze(${JSON.stringify(assets)});\n${provider}\n${entry}`;
+const manifest=await readFile(new URL('.openai/hosting.json',root),'utf8').catch(err=>{if(err.code==='ENOENT')return null;throw err;});
+await mkdir(new URL('dist/server/',root),{recursive:true});
+await writeFile(new URL('dist/server/index.js',root),build,'utf8');
+if(manifest){const m=JSON.parse(manifest);assert(m.project_id&&!m.static);await mkdir(new URL('dist/.openai/',root),{recursive:true});await writeFile(new URL('dist/.openai/hosting.json',root),manifest,'utf8');}
+const worker=(await import(`data:text/javascript;base64,${Buffer.from(build).toString('base64')}`)).default;
+assert.equal(typeof worker.fetch,'function');
+const q=await worker.fetch(new Request('https://example.test/'),{});assert.equal(q.status,200);assert((await q.text()).includes('共笔'));
+const unsigned=await worker.fetch(new Request('https://example.test/api/model/status'),{});assert.equal(unsigned.status,401);
+const authReq=new Request('https://example.test/api/model/status',{headers:{'oai-authenticated-user-id':'fixture'}});
+const signed=await worker.fetch(authReq,{});assert.equal((await signed.json()).configured,false);
+console.log('Sites Worker compiled and validated.');
